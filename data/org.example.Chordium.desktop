@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Chordium
+Comment=A modern GTK 4 music player
+Exec=chordium %F
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;Player;GTK;
+MimeType=audio/mpeg;audio/mp4;audio/x-m4a;audio/aac;audio/flac;audio/x-flac;audio/ogg;audio/x-vorbis+ogg;audio/opus;audio/x-opus+ogg;audio/x-speex+ogg;application/ogg;audio/x-wav;audio/wav;audio/vnd.wave;audio/x-ms-wma;audio/x-aiff;audio/aiff;audio/x-ape;audio/x-wavpack;audio/x-musepack;audio/x-tta;audio/ac3;audio/eac3;audio/vnd.dts;audio/amr;audio/basic;audio/midi;audio/x-midi;audio/webm;audio/x-matroska;audio/x-mod;audio/x-xm;audio/x-s3m;audio/x-it;audio/prs.sid;audio/x-dsf;audio/x-caf;audio/x-mpegurl;audio/mpegurl;audio/x-scpls;application/vnd.apple.mpegurl;
+StartupNotify=true
