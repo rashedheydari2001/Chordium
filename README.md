@@ -63,7 +63,7 @@ sudo dnf install gcc make pkgconf bear gtk4-devel libadwaita-devel \
 ### Build and run
 
 ```bash
-git clone https://github.com/<your-user>/Chordium.git
+git clone https://github.com/rashedheydari2001/Chordium.git
 cd Chordium
 bear -- make          # bear writes compile_commands.json for clangd / VS Code
 ./chordium            # or: ./chordium ~/Music    ./chordium song.flac    ./chordium playlist.m3u
