@@ -35,7 +35,7 @@
 <summary><b>Arch Linux</b></summary>
 
 ```bash
-sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita bear \
+sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita bear ncurses \
   gstreamer gst-plugins-base gst-plugins-good gst-plugins-bad gst-plugins-ugly gst-libav
 ```
 </details>
@@ -44,7 +44,7 @@ sudo pacman -S --needed base-devel pkgconf gtk4 libadwaita bear \
 <summary><b>Debian / Ubuntu</b></summary>
 
 ```bash
-sudo apt install build-essential pkg-config bear libgtk-4-dev libadwaita-1-dev \
+sudo apt install build-essential pkg-config bear libgtk-4-dev libadwaita-1-dev libncurses-dev \
   libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev \
   gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav
 ```
@@ -54,7 +54,7 @@ sudo apt install build-essential pkg-config bear libgtk-4-dev libadwaita-1-dev \
 <summary><b>Fedora</b></summary>
 
 ```bash
-sudo dnf install gcc make pkgconf bear gtk4-devel libadwaita-devel \
+sudo dnf install gcc make pkgconf bear gtk4-devel libadwaita-devel ncurses-devel \
   gstreamer1-devel gstreamer1-plugins-base-devel \
   gstreamer1-plugins-good gstreamer1-plugins-bad-free gstreamer1-plugins-ugly gstreamer1-libav
 ```
@@ -63,16 +63,19 @@ sudo dnf install gcc make pkgconf bear gtk4-devel libadwaita-devel \
 ### Build and run
 
 ```bash
-git clone https://github.com/rashedheydari2001/Chordium.git
+git clone https://github.com/<your-user>/Chordium.git
 cd Chordium
-bear -- make          # bear writes compile_commands.json for clangd / VS Code
-./chordium            # or: ./chordium ~/Music    ./chordium song.flac    ./chordium playlist.m3u
+bear -- make          # builds both programs; bear writes compile_commands.json for clangd / VS Code
+./chordium            # graphical player   (or: ./chordium ~/Music   ./chordium song.flac)
+./chordium-cli        # terminal player
 ```
+
+Only want the terminal version (no GTK needed)? `make cli`. Only the GUI? `make gui`.
 
 Optional system install:
 
 ```bash
-sudo make install     # installs the binary and the .desktop file under /usr/local
+sudo make install     # installs chordium, chordium-cli and the .desktop file under /usr/local
 ```
 
 > **Bear 2.x** (older distros) uses `bear make` without the `--`.
@@ -102,6 +105,47 @@ sudo make install     # installs the binary and the .desktop file under /usr/loc
 | `F9` | Toggle library sidebar |
 | `F5` | Rescan library |
 | `Ctrl+Q` | Quit |
+
+## Chordium-cli (terminal version)
+
+A full-screen terminal player with the same engine, library, playlists, equalizer and settings as the graphical app, so changes in one show up in the other.
+
+```bash
+chordium-cli                       # open the player
+chordium-cli ~/Music               # add a folder, then play
+chordium-cli song.flac             # add and play one file
+chordium-cli scan ~/Music          # add music without opening the UI
+chordium-cli list queen            # print library entries matching "queen"
+```
+
+Press `?` inside the player for the shortcut list. Mouse works too: click, double-click to play, scroll wheel, and click the progress bar to seek.
+
+| Key | Action |
+| --- | --- |
+| `Space` | Play / pause |
+| `n` / `p` | Next / previous |
+| `←` / `→` (Shift: ×6) | Seek −5 s / +5 s (−30 s / +30 s) |
+| `+` / `-`, `m` | Volume, mute |
+| `s`, `r` | Shuffle, repeat (off / all / one) |
+| `[` / `]`, `Backspace` | Speed down / up, reset speed |
+| `↑` `↓` / `j` `k`, `g` / `G` | Move, jump to top / bottom |
+| `Enter` | Play the selected track |
+| `Tab`, `1`-`4` | Switch pane, jump to Songs / Favorites / Recent / Most Played |
+| `/`, `Esc` | Search as you type, clear |
+| `S`, `z` | Cycle sort column, reverse order |
+| `o` | Add a folder, file or playlist (`Tab` completes paths) |
+| `R` | Rescan library folders |
+| `f` / `F` | Favorite selected / favorite playing |
+| `a` / `A` / `c` | Add to queue / play next / clear queue |
+| `P` / `N` | Add to playlist / new playlist |
+| `x` / `X` / `D` | Remove from playlist / from library / delete playlist |
+| `e`, `t` | Equalizer, sleep timer |
+| `l`, `b`, `i` | Lyrics pane, sidebar, track info |
+| `?`, `q` | Help, quit |
+
+Media keys work here as well (MPRIS), and a terminal at least 100 columns wide shows the lyrics pane.
+
+> The GUI and the terminal app write the same library file. You can run both, but the one you close last wins if both changed the library.
 
 ## Supported formats
 
@@ -141,13 +185,15 @@ Media keys use MPRIS over the session D-Bus. Check that your desktop or `playerc
 
 ```text
 src/
-├── main.c       application entry point
-├── app.c        window, library views, playback logic, actions
-├── player.c     GStreamer engine (playbin, equalizer, speed, gapless)
-├── library.c    background scanner, tags, cover art, persistence
-├── lyrics.c     .lrc parser
-├── mpris.c      MPRIS D-Bus interface
-└── track.c      track model
+├── main.c       GTK application entry point
+├── app.c        GTK window, library views, playback logic, actions
+├── player.c     GStreamer engine (playbin, equalizer, speed, gapless)   [shared]
+├── library.c    background scanner, tags, cover art, persistence        [shared]
+├── lyrics.c     .lrc parser                                             [shared]
+├── mpris.c      MPRIS D-Bus interface                                   [shared]
+└── track.c      track model                                             [shared]
+cli/
+└── cli.c        ncurses terminal front-end (chordium-cli)
 data/
 └── org.example.Chordium.desktop
 ```
@@ -159,6 +205,7 @@ data/
 - [ ] Playlist export (M3U) and manual track order
 - [ ] Crossfade
 - [ ] Mini-player mode
+- [ ] Cover art in the terminal app
 
 ## License
 

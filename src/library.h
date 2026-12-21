@@ -1,4 +1,5 @@
 #pragma once
+#include <gio/gio.h>
 #include "track.h"
 
 typedef void (*ChScanBatchFunc) (GPtrArray *tracks, gpointer ud);   /* main thread; array of ChTrack */

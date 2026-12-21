@@ -28,6 +28,7 @@ typedef struct {
   guint track_id;
 } ChMprisState;
 
-ChMpris *ch_mpris_new (const ChMprisHandlers *h, gpointer ud);
+/* bus_suffix: "chordium" -> org.mpris.MediaPlayer2.chordium ; identity: shown by the desktop */
+ChMpris *ch_mpris_new (const ChMprisHandlers *h, gpointer ud, const char *bus_suffix, const char *identity);
 void     ch_mpris_update (ChMpris *m, const ChMprisState *s);
 void     ch_mpris_free (ChMpris *m);

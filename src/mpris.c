@@ -44,6 +44,7 @@ static const char introspection_xml[] =
 
 struct _ChMpris {
   guint owner;
+  char *identity;
   GDBusConnection *conn;
   GDBusNodeInfo *info;
   ChMprisHandlers h;
@@ -122,7 +123,7 @@ get_property (GDBusConnection *c, const char *sender, const char *path, const ch
   if (!strcmp (iface, IFACE_ROOT)) {
     if (!strcmp (prop, "CanQuit") || !strcmp (prop, "CanRaise")) return g_variant_new_boolean (TRUE);
     if (!strcmp (prop, "HasTrackList")) return g_variant_new_boolean (FALSE);
-    if (!strcmp (prop, "Identity")) return g_variant_new_string ("Chordium");
+    if (!strcmp (prop, "Identity")) return g_variant_new_string (m->identity);
     if (!strcmp (prop, "DesktopEntry")) return g_variant_new_string ("org.example.Chordium");
     if (!strcmp (prop, "SupportedUriSchemes")) { const char *s[] = { "file", NULL }; return g_variant_new_strv (s, -1); }
     if (!strcmp (prop, "SupportedMimeTypes")) { const char *s[] = { "audio/mpeg", "audio/flac", "audio/ogg", "audio/opus", "audio/mp4", "audio/aac", "audio/x-wav", "audio/x-ms-wma", "audio/x-aiff", "audio/x-ape", "audio/x-wavpack", "audio/midi", "audio/webm", NULL }; return g_variant_new_strv (s, -1); }
@@ -168,13 +169,15 @@ on_bus_acquired (GDBusConnection *conn, const char *name, gpointer data)
 }
 
 ChMpris *
-ch_mpris_new (const ChMprisHandlers *h, gpointer ud)
+ch_mpris_new (const ChMprisHandlers *h, gpointer ud, const char *bus_suffix, const char *identity)
 {
   ChMpris *m = g_new0 (ChMpris, 1);
-  m->h = *h; m->ud = ud; m->volume = 1.0; m->loop = g_strdup ("None");
+  m->identity = g_strdup (identity); m->h = *h; m->ud = ud; m->volume = 1.0; m->loop = g_strdup ("None");
   m->info = g_dbus_node_info_new_for_xml (introspection_xml, NULL);
-  m->owner = g_bus_own_name (G_BUS_TYPE_SESSION, "org.mpris.MediaPlayer2.chordium",
+  char *busname = g_strdup_printf ("org.mpris.MediaPlayer2.%s", bus_suffix);
+  m->owner = g_bus_own_name (G_BUS_TYPE_SESSION, busname,
                              G_BUS_NAME_OWNER_FLAGS_NONE, on_bus_acquired, NULL, NULL, m, NULL);
+  g_free (busname);
   return m;
 }
 
@@ -235,6 +238,6 @@ ch_mpris_free (ChMpris *m)
   if (!m) return;
   if (m->owner) g_bus_unown_name (m->owner);
   g_dbus_node_info_unref (m->info);
-  g_free (m->loop); g_free (m->title); g_free (m->artist); g_free (m->album); g_free (m->art_url);
+  g_free (m->identity); g_free (m->loop); g_free (m->title); g_free (m->artist); g_free (m->album); g_free (m->art_url);
   g_free (m);
 }

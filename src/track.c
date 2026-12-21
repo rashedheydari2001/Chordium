@@ -41,7 +41,9 @@ ch_track_new (const char *path)
   ChTrack *t = g_object_new (CH_TYPE_TRACK, NULL);
   t->path = g_strdup (path);
   t->uri = g_filename_to_uri (path, NULL, NULL);
-  char *base = g_path_get_basename (path);
+  char *raw = g_path_get_basename (path);
+  char *base = g_filename_display_name (raw);   /* always valid UTF-8 */
+  g_free (raw);
   char *dot = strrchr (base, '.');
   if (dot && dot != base) *dot = '\0';
   t->title = base;

@@ -2297,7 +2297,7 @@ ch_app_present (AdwApplication *app)
 
   ChMprisHandlers h = { mp_raise, mp_quit, mp_play, mp_pause, mp_play_pause, mp_stop, mp_next, mp_prev,
                         mp_seek, mp_set_pos, mp_set_vol, mp_set_shuffle, mp_set_loop, mp_get_pos };
-  A.mpris = ch_mpris_new (&h, NULL);
+  A.mpris = ch_mpris_new (&h, NULL, "chordium", "Chordium");
   mpris_push ();
 
   A.tick_id = g_timeout_add (250, tick, NULL);
