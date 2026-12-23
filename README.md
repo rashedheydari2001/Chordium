@@ -195,7 +195,8 @@ src/
 cli/
 └── cli.c        ncurses terminal front-end (chordium-cli)
 data/
-└── org.example.Chordium.desktop
+├── org.example.Chordium.desktop
+└── icons/       app icon (Designer.png = original, hicolor/ = installed sizes)
 ```
 
 ## Roadmap

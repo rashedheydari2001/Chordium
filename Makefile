@@ -24,6 +24,10 @@ install: all
 	install -Dm755 chordium $(DESTDIR)$(PREFIX)/bin/chordium
 	install -Dm755 chordium-cli $(DESTDIR)$(PREFIX)/bin/chordium-cli
 	install -Dm644 data/org.example.Chordium.desktop $(DESTDIR)$(PREFIX)/share/applications/org.example.Chordium.desktop
+	for s in 512 256 128 64 48; do \
+	  install -Dm644 data/icons/hicolor/$${s}x$${s}/apps/org.example.Chordium.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/org.example.Chordium.png; \
+	done
+	-gtk-update-icon-cache -q -t $(DESTDIR)$(PREFIX)/share/icons/hicolor 2>/dev/null
 
 clean:
 	rm -f chordium chordium-cli

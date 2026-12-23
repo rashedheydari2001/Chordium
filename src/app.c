@@ -1785,7 +1785,7 @@ act_about (GSimpleAction *a, GVariant *p, gpointer d)
   g_object_set (w, "application-name", "Chordium", "version", "0.1.0",
                 "developer-name", "Chordium contributors",
                 "comments", "A modern GTK 4 music player",
-                "license-type", GTK_LICENSE_GPL_3_0, "application-icon", "audio-x-generic", NULL);
+                "license-type", GTK_LICENSE_GPL_3_0, "application-icon", "org.example.Chordium", NULL);
   gtk_window_set_transient_for (GTK_WINDOW (w), GTK_WINDOW (A.window));
   gtk_window_present (GTK_WINDOW (w));
 }
@@ -2039,6 +2039,22 @@ build_player_bar (void)
 }
 
 static void
+setup_icons (void)
+{
+  /* Installed builds find the icon through the system icon theme; this also lets ./chordium
+     pick it up from data/icons next to the binary when run from the source folder. */
+  GtkIconTheme *th = gtk_icon_theme_get_for_display (gdk_display_get_default ());
+  char *exe = g_file_read_link ("/proc/self/exe", NULL);
+  if (exe) {
+    char *dir = g_path_get_dirname (exe);
+    char *p = g_build_filename (dir, "data", "icons", NULL);
+    if (g_file_test (p, G_FILE_TEST_IS_DIR)) gtk_icon_theme_add_search_path (th, p);
+    g_free (p); g_free (dir); g_free (exe);
+  }
+  gtk_window_set_default_icon_name ("org.example.Chordium");
+}
+
+static void
 setup_css (void)
 {
   GtkCssProvider *css = gtk_css_provider_new ();
@@ -2054,6 +2070,7 @@ setup_css (void)
 static void
 build_window (void)
 {
+  setup_icons ();
   setup_css ();
   A.window = ADW_APPLICATION_WINDOW (adw_application_window_new (GTK_APPLICATION (A.app)));
   gtk_window_set_title (GTK_WINDOW (A.window), "Chordium");
