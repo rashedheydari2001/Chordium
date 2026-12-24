@@ -5,10 +5,10 @@
 </p>
 
 <p align="center">
-  <img alt="GTK 4" src="https://img.shields.io/badge/GTK-4.12%2B-4a86cf">
-  <img alt="libadwaita" src="https://img.shields.io/badge/libadwaita-1.4%2B-62a0ea">
-  <img alt="Language" src="https://img.shields.io/badge/language-C-555555">
-  <img alt="License" src="https://img.shields.io/badge/license-GPL--3.0-blue">
+  <img alt="GTK 4" src="https://docs.gtk.org/gtk4/">
+  <img alt="libadwaita" src="https://gnome.pages.gitlab.gnome.org/libadwaita/">
+  <img alt="Language" src="https://gcc.gnu.org/">
+  <img alt="License" src="https://en.wikipedia.org/wiki/GNU_Affero_General_Public_License">
 </p>
 
 ---
