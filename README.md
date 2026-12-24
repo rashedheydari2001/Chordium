@@ -17,9 +17,12 @@
 
 | Area | What you get |
 | --- | --- |
-| **Playback** | Gapless playback, shuffle, repeat (off / all / one), play-next and queue, seek bar, volume and mute |
+| **Playback** | Gapless playback, shuffle, repeat (stop at the end / loop the list / repeat one; the list loops by default), Next at the end of the list starts again from the first song, play-next and queue, seek bar, volume and mute |
 | **Sound** | 10-band equalizer with presets, speed control 0.5×–2× (pitch preserved), automatic ReplayGain, sleep timer with fade-out |
 | **Library** | Background scanning, tags and cover art (embedded or `cover.jpg`), favorites, play counts, recently added, search, sortable columns |
+| **Cover art** | Cropped square album art in the player bar and now-playing panel |
+| **Song list** | A music symbol beside each row, in order ♩ ♪ ♫ ♬, repeating until the list ends (one music font, every symbol the same size and centered on its row; a symbol your fonts cannot draw is skipped). The `#` column hides itself when no song has a track number |
+| **Look** | One icon style everywhere: same color, same visibility; a control that is on (shuffle, repeat, speed, sleep timer, equalizer) gets a soft highlight, its icon color never changes |
 | **Browsing** | Songs, Favorites, Recently Added, Most Played, Artists, Albums, Playlists |
 | **Playlists** | Create, delete, add or remove tracks, import `.m3u`, `.m3u8` and `.pls` |
 | **Lyrics** | Synced scrolling lyrics from `song.lrc` next to `song.mp3` |
@@ -126,7 +129,7 @@ Press `?` inside the player for the shortcut list. Mouse works too: click, doubl
 | `n` / `p` | Next / previous |
 | `←` / `→` (Shift: ×6) | Seek −5 s / +5 s (−30 s / +30 s) |
 | `+` / `-`, `m` | Volume, mute |
-| `s`, `r` | Shuffle, repeat (off / all / one) |
+| `s`, `r` | Shuffle, repeat (stop / loop list / one). Moving past either end of the list wraps around |
 | `[` / `]`, `Backspace` | Speed down / up, reset speed |
 | `↑` `↓` / `j` `k`, `g` / `G` | Move, jump to top / bottom |
 | `Enter` | Play the selected track |
@@ -197,6 +200,7 @@ cli/
 data/
 ├── org.example.Chordium.desktop
 └── icons/       app icon (Designer.png = original, hicolor/ = installed sizes)
+                 + scalable/actions: matching equalizer and speed icons
 ```
 
 ## Roadmap

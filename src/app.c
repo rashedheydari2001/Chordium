@@ -13,9 +13,9 @@
 
 typedef enum { M_ALL, M_FAV, M_RECENT, M_PLAYED, M_ARTIST, M_ALBUM, M_PLAYLIST, M_NEWPL } Mode;
 typedef enum { REPEAT_OFF, REPEAT_ALL, REPEAT_ONE } Repeat;
-typedef enum { COL_STATE, COL_NO, COL_TITLE, COL_ARTIST, COL_ALBUM, COL_TIME, COL_PLAYS } Col;
+typedef enum { COL_STATE, COL_NO, COL_TITLE, COL_ARTIST, COL_ALBUM, COL_TIME, COL_PLAYS, COL_NOTE } Col;
 typedef struct { Mode mode; char *value; } RowInfo;
-typedef struct { GtkWidget *root, *pic; } Cover;
+typedef struct { GtkWidget *root, *pic; int size; } Cover;
 
 #define SEEK_STEP (10 * GST_SECOND)
 #define N_BANDS 10
@@ -51,6 +51,7 @@ static struct {
   GtkSingleSelection *selection;
   GtkCustomFilter *filter;
   GtkColumnView *view;
+  GtkColumnViewColumn *col_no;
 
   Mode mode; char *mode_value; GHashTable *mode_paths; char **tokens;
   GQueue *queue, *history;
@@ -70,7 +71,7 @@ static struct {
   AdwOverlaySplitView *split_left, *split_right;
   GtkWidget *sidebar_list, *search_bar, *search_entry, *stack;
   GtkWidget *seek, *lbl_pos, *lbl_dur, *btn_play, *btn_shuffle, *btn_repeat, *btn_mute, *btn_fav;
-  GtkWidget *btn_speed, *scale_vol, *scale_speed;
+  GtkWidget *btn_speed, *btn_sleep, *btn_eq, *scale_vol, *scale_speed;
   GtkWidget *lbl_title, *lbl_artist, *np_title, *np_artist, *np_album;
   GtkWidget *lyric_box, *lyric_scroll;
   Cover cover_mini, cover_big;
@@ -171,7 +172,7 @@ settings_load (void)
   A.volume = kf_double ("player", "volume", 0.8);
   A.muted = kf_bool ("player", "muted", FALSE);
   A.shuffle = kf_bool ("player", "shuffle", FALSE);
-  A.repeat = CLAMP (kf_int ("player", "repeat", 0), 0, 2);
+  A.repeat = CLAMP (kf_int ("player", "repeat-mode", REPEAT_ALL), 0, 2);
   A.speed = kf_double ("player", "speed", 1.0);
   A.eq_enabled = kf_bool ("eq", "enabled", TRUE);
   gsize len = 0;
@@ -198,7 +199,7 @@ settings_save (void)
   g_key_file_set_double (A.settings, "player", "volume", A.volume);
   g_key_file_set_boolean (A.settings, "player", "muted", A.muted);
   g_key_file_set_boolean (A.settings, "player", "shuffle", A.shuffle);
-  g_key_file_set_integer (A.settings, "player", "repeat", A.repeat);
+  g_key_file_set_integer (A.settings, "player", "repeat-mode", A.repeat);
   g_key_file_set_double (A.settings, "player", "speed", A.speed);
   g_key_file_set_boolean (A.settings, "eq", "enabled", A.eq_enabled);
   g_key_file_set_double_list (A.settings, "eq", "gains", A.eq_gain, N_BANDS);
@@ -286,26 +287,66 @@ refresh_playlist_view (void)
 }
 
 /* ------------------------------------------------------------------ cover art */
+/* The music-note glyph used for every "no cover" placeholder (same colour as the symbolic icons). */
+static GtkWidget *
+make_note (int px)
+{
+  GtkWidget *l = gtk_label_new ("♪");
+  gtk_widget_add_css_class (l, "ch-note");
+  PangoAttrList *al = pango_attr_list_new ();
+  pango_attr_list_insert (al, pango_attr_size_new_absolute (px * PANGO_SCALE));
+  gtk_label_set_attributes (GTK_LABEL (l), al);
+  pango_attr_list_unref (al);
+  gtk_widget_set_halign (l, GTK_ALIGN_CENTER); gtk_widget_set_valign (l, GTK_ALIGN_CENTER);
+  return l;
+}
+
 static Cover
 make_cover (int size)
 {
   Cover c;
+  c.size = size;
   c.root = gtk_stack_new ();
   gtk_widget_set_size_request (c.root, size, size);
   gtk_widget_set_halign (c.root, GTK_ALIGN_CENTER);
   gtk_widget_set_valign (c.root, GTK_ALIGN_CENTER);
-  gtk_widget_add_css_class (c.root, "card");
   gtk_widget_add_css_class (c.root, "cover");
   gtk_widget_set_overflow (c.root, GTK_OVERFLOW_HIDDEN);
   c.pic = gtk_picture_new ();
   gtk_picture_set_content_fit (GTK_PICTURE (c.pic), GTK_CONTENT_FIT_COVER);
-  GtkWidget *ph = gtk_image_new_from_icon_name ("audio-x-generic-symbolic");
-  gtk_image_set_pixel_size (GTK_IMAGE (ph), size / 2);
-  gtk_widget_add_css_class (ph, "dim-label");
+  GtkWidget *ph = make_note (size * 6 / 10);
   gtk_stack_add_named (GTK_STACK (c.root), c.pic, "art");
   gtk_stack_add_named (GTK_STACK (c.root), ph, "none");
   gtk_stack_set_visible_child_name (GTK_STACK (c.root), "none");
   return c;
+}
+
+/* Scale an image so it covers size x size, then crop the centre. Safe to call from a thread. */
+static GdkPixbuf *
+cover_pixbuf (const char *path, int size)
+{
+  int w = 0, h = 0;
+  if (!gdk_pixbuf_get_file_info (path, &w, &h) || w <= 0 || h <= 0) return NULL;
+  double sc = MAX ((double) size / w, (double) size / h);
+  int sw = MAX (size, (int) ceil (w * sc)), sh = MAX (size, (int) ceil (h * sc));
+  GdkPixbuf *pb = gdk_pixbuf_new_from_file_at_scale (path, sw, sh, FALSE, NULL);
+  if (!pb) return NULL;
+  int pw = gdk_pixbuf_get_width (pb), ph = gdk_pixbuf_get_height (pb);
+  int x = MAX (0, (pw - size) / 2), y = MAX (0, (ph - size) / 2);
+  GdkPixbuf *sub = gdk_pixbuf_new_subpixbuf (pb, x, y, MIN (size, pw - x), MIN (size, ph - y));
+  GdkPixbuf *out = gdk_pixbuf_copy (sub);
+  g_object_unref (sub); g_object_unref (pb);
+  return out;
+}
+
+static GdkTexture *
+cover_texture (const char *path, int size)
+{
+  GdkPixbuf *pb = cover_pixbuf (path, size);
+  if (!pb) return NULL;
+  GdkTexture *t = gdk_texture_new_for_pixbuf (pb);
+  g_object_unref (pb);
+  return t;
 }
 
 static void
@@ -408,13 +449,34 @@ update_play_button (void)
 }
 
 static void
+set_accent (GtkWidget *w, gboolean on)
+{
+  if (on) gtk_widget_add_css_class (w, "ch-on"); else gtk_widget_remove_css_class (w, "ch-on");
+}
+
+/* Speed, sleep timer and equalizer buttons use the same icon style; they turn accent-coloured when active. */
+static void
+update_feature_icons (void)
+{
+  if (!A.btn_speed) return;
+  char *tip = g_strdup_printf ("Playback speed: %.2g×", A.speed);
+  gtk_widget_set_tooltip_text (A.btn_speed, tip);
+  g_free (tip);
+  set_accent (A.btn_speed, fabs (A.speed - 1.0) > 0.001);
+  set_accent (A.btn_sleep, A.sleep_id != 0 || A.sleep_eot);
+  gboolean flat = TRUE;
+  for (int i = 0; i < N_BANDS; i++) if (fabs (A.eq_gain[i]) > 0.01) flat = FALSE;
+  set_accent (A.btn_eq, A.eq_enabled && !flat);
+}
+
+static void
 update_mode_buttons (void)
 {
-  if (A.shuffle) gtk_widget_remove_css_class (A.btn_shuffle, "dim-label"); else gtk_widget_add_css_class (A.btn_shuffle, "dim-label");
+  set_accent (A.btn_shuffle, A.shuffle);
   gtk_button_set_icon_name (GTK_BUTTON (A.btn_repeat),
                             A.repeat == REPEAT_ONE ? "media-playlist-repeat-song-symbolic" : "media-playlist-repeat-symbolic");
-  if (A.repeat != REPEAT_OFF) gtk_widget_remove_css_class (A.btn_repeat, "dim-label"); else gtk_widget_add_css_class (A.btn_repeat, "dim-label");
-  gtk_widget_set_tooltip_text (A.btn_repeat, A.repeat == REPEAT_OFF ? "Repeat: off" : A.repeat == REPEAT_ALL ? "Repeat: all" : "Repeat: one");
+  set_accent (A.btn_repeat, A.repeat != REPEAT_OFF);
+  gtk_widget_set_tooltip_text (A.btn_repeat, A.repeat == REPEAT_OFF ? "Repeat: stop at the end of the list" : A.repeat == REPEAT_ALL ? "Repeat: loop the list" : "Repeat: this song");
 }
 
 static void
@@ -438,10 +500,11 @@ on_current_changed (void)
   gtk_window_set_title (GTK_WINDOW (A.window), wt);
   g_free (wt);
 
-  GdkTexture *tex = (t && t->art_path) ? gdk_texture_new_from_filename (t->art_path, NULL) : NULL;
-  cover_set (&A.cover_mini, tex);
-  cover_set (&A.cover_big, tex);
-  g_clear_object (&tex);
+  GdkTexture *tex_small = (t && t->art_path) ? cover_texture (t->art_path, A.cover_mini.size) : NULL;
+  GdkTexture *tex_big = (t && t->art_path) ? cover_texture (t->art_path, A.cover_big.size) : NULL;
+  cover_set (&A.cover_mini, tex_small);
+  cover_set (&A.cover_big, tex_big);
+  g_clear_object (&tex_small); g_clear_object (&tex_big);
 
   gint64 dur = t ? t->duration : 0;
   gtk_range_set_range (GTK_RANGE (A.seek), 0, MAX (1.0, (double) dur / GST_SECOND));
@@ -508,7 +571,8 @@ pick_next (gboolean manual, gboolean *from_queue)
   }
   if (idx >= n) return model_item (0);
   if (idx + 1 < n) return model_item (idx + 1);
-  return A.repeat != REPEAT_OFF ? model_item (0) : NULL;
+  /* end of the list: start again from the beginning (always for Next; for automatic playback unless repeat is off) */
+  return (manual || A.repeat != REPEAT_OFF) ? model_item (0) : NULL;
 }
 
 static ChTrack *
@@ -570,7 +634,9 @@ do_prev (void)
     return;
   }
   guint idx = find_index (A.current);
-  if (idx > 0 && idx < g_list_model_get_n_items (G_LIST_MODEL (A.sorted))) play_track (model_item (idx - 1), FALSE);
+  guint n = g_list_model_get_n_items (G_LIST_MODEL (A.sorted));
+  if (idx > 0 && idx < n) play_track (model_item (idx - 1), FALSE);
+  else if (idx == 0 && n > 1) play_track (model_item (n - 1), FALSE);   /* before the first song: jump to the last */
   else ch_player_seek (A.player, 0);
 }
 
@@ -709,6 +775,7 @@ sleep_fire (gpointer d)
 {
   (void) d;
   A.sleep_id = 0;
+  update_feature_icons ();
   if (ch_player_is_playing (A.player)) {
     A.fade_step = 0; A.fade_from = A.volume;
     A.fade_id = g_timeout_add (100, fade_step, NULL);
@@ -732,6 +799,7 @@ set_sleep (int minutes)   /* 0 off, -1 end of track */
     toast ("Sleep timer off");
   }
   if (was_eot != A.sleep_eot) refresh_next ();
+  update_feature_icons ();
 }
 
 static void
@@ -749,9 +817,7 @@ on_speed_changed (GtkRange *r, gpointer d)
   (void) d;
   A.speed = round (gtk_range_get_value (r) / 0.05) * 0.05;
   ch_player_set_speed (A.player, A.speed);
-  char *l = g_strdup_printf ("%.2g×", A.speed);
-  gtk_menu_button_set_label (GTK_MENU_BUTTON (A.btn_speed), l);
-  g_free (l);
+  update_feature_icons ();
 }
 
 static void on_speed_reset (GtkButton *b, gpointer d) { (void) b; (void) d; gtk_range_set_value (GTK_RANGE (A.scale_speed), 1.0); }
@@ -761,6 +827,7 @@ static void
 eq_apply (void)
 {
   for (int i = 0; i < N_BANDS; i++) ch_player_set_eq_band (A.player, i, A.eq_enabled ? A.eq_gain[i] : 0.0);
+  update_feature_icons ();
 }
 
 static void
@@ -989,13 +1056,82 @@ on_cell_rclick (GtkGestureClick *g, int n, double x, double y, gpointer ud)
   show_track_menu (w, x, y);
 }
 
+/* Row symbols (all from the same music font), repeated for as long as the list goes on. */
+static const char *const note_seq[] = { "♩", "♪", "♫", "♬" };
+#define NOTE_FONT_PX 30
+#define NOTE_FIT_PX 20       /* every symbol is scaled to fit the same 20x20 square */
+#define NOTE_BOX_W 40
+#define NOTE_BOX_H 30
+#define NOTE_FONTS "Noto Music, Noto Sans Symbols 2, Segoe UI Symbol, Apple Symbols, DejaVu Sans"
+
+static PangoLayout *
+note_layout (GtkWidget *w, const char *glyph)
+{
+  PangoLayout *lay = gtk_widget_create_pango_layout (w, glyph);
+  PangoFontDescription *fd = pango_font_description_from_string (NOTE_FONTS);
+  pango_font_description_set_absolute_size (fd, NOTE_FONT_PX * PANGO_SCALE);
+  pango_layout_set_font_description (lay, fd);
+  pango_font_description_free (fd);
+  return lay;
+}
+
+/* Only symbols the installed fonts can really draw are used; a missing one would show as an empty box. */
+static const char *note_ok[G_N_ELEMENTS (note_seq)];
+static guint note_ok_n;
+
+static void
+note_init (GtkWidget *w)
+{
+  if (note_ok_n) return;
+  for (guint i = 0; i < G_N_ELEMENTS (note_seq); i++) {
+    PangoLayout *lay = note_layout (w, note_seq[i]);
+    if (pango_layout_get_unknown_glyphs_count (lay) == 0) note_ok[note_ok_n++] = note_seq[i];
+    g_object_unref (lay);
+  }
+  if (!note_ok_n) note_ok[note_ok_n++] = "♪";
+}
+
+/* Draw one symbol scaled to a common size and centred by its real ink box, so every symbol has the
+   same size and sits on the same line. */
+static void
+note_draw (GtkDrawingArea *da, cairo_t *cr, int w, int h, gpointer ud)
+{
+  (void) ud;
+  const char *g = g_object_get_data (G_OBJECT (da), "glyph");
+  if (!g) return;
+  PangoLayout *lay = note_layout (GTK_WIDGET (da), g);
+  PangoRectangle ink;
+  pango_layout_get_extents (lay, &ink, NULL);
+  double iw = (double) ink.width / PANGO_SCALE, ih = (double) ink.height / PANGO_SCALE;
+  double ix = (double) ink.x / PANGO_SCALE, iy = (double) ink.y / PANGO_SCALE;
+  if (iw > 0 && ih > 0) {
+    double scale = MIN (NOTE_FIT_PX / iw, NOTE_FIT_PX / ih);
+    GdkRGBA col;
+    gtk_widget_get_color (GTK_WIDGET (da), &col);
+    gdk_cairo_set_source_rgba (cr, &col);
+    cairo_translate (cr, w / 2.0, h / 2.0);
+    cairo_scale (cr, scale, scale);
+    cairo_move_to (cr, -iw / 2.0 - ix, -ih / 2.0 - iy);
+    pango_cairo_show_layout (cr, lay);
+  }
+  g_object_unref (lay);
+}
+
+static const char *note_for_row (guint pos) { return note_ok[pos % note_ok_n]; }
+
 static void
 cell_setup (GtkSignalListItemFactory *f, GtkListItem *li, gpointer ud)
 {
   (void) f;
   int col = GPOINTER_TO_INT (ud);
   GtkWidget *w;
-  if (col == COL_STATE) {
+  if (col == COL_NOTE) {
+    w = gtk_drawing_area_new ();
+    note_init (w);
+    gtk_drawing_area_set_content_width (GTK_DRAWING_AREA (w), NOTE_BOX_W);
+    gtk_drawing_area_set_content_height (GTK_DRAWING_AREA (w), NOTE_BOX_H);
+    gtk_drawing_area_set_draw_func (GTK_DRAWING_AREA (w), note_draw, NULL, NULL);
+  } else if (col == COL_STATE) {
     w = gtk_image_new ();
     gtk_widget_set_halign (w, GTK_ALIGN_CENTER);
   } else {
@@ -1028,6 +1164,10 @@ cell_bind (GtkSignalListItemFactory *f, GtkListItem *li, gpointer ud)
   GtkWidget *w = gtk_list_item_get_child (li);
   g_object_set_data (G_OBJECT (w), "ch-li", li);
   g_object_set_data (G_OBJECT (w), "ch-col", ud);
+  if (GPOINTER_TO_INT (ud) == COL_NOTE) {
+    g_object_set_data (G_OBJECT (w), "glyph", (gpointer) note_for_row (gtk_list_item_get_position (li)));
+    gtk_widget_queue_draw (w);
+  }
   update_cell (w, t, GPOINTER_TO_INT (ud));
   gulong id = g_signal_connect (t, "changed", G_CALLBACK (on_track_signal), w);
   g_object_set_data (G_OBJECT (w), "ch-hid", GSIZE_TO_POINTER (id));
@@ -1056,7 +1196,7 @@ add_column (const char *title, int col, gboolean expand, int fixed)
   gtk_column_view_column_set_expand (c, expand);
   gtk_column_view_column_set_resizable (c, TRUE);
   if (fixed > 0) gtk_column_view_column_set_fixed_width (c, fixed);
-  if (col != COL_STATE) {
+  if (col != COL_STATE && col != COL_NOTE) {
     GtkSorter *s = GTK_SORTER (gtk_custom_sorter_new (compare_tracks, GINT_TO_POINTER (col), NULL));
     gtk_column_view_column_set_sorter (c, s);
     g_object_unref (s);
@@ -1068,9 +1208,20 @@ add_column (const char *title, int col, gboolean expand, int fixed)
 static void on_row_activate (GtkColumnView *v, guint pos, gpointer d) { (void) v; (void) d; ChTrack *t = model_item (pos); if (t) play_track (t, TRUE); }
 
 static void
+update_no_column (void)
+{
+  if (!A.col_no) return;
+  gboolean any = FALSE;
+  guint n = g_list_model_get_n_items (G_LIST_MODEL (A.sorted));
+  for (guint i = 0; i < n && !any; i++) { ChTrack *t = model_item (i); if (t && t->track_no) any = TRUE; }
+  gtk_column_view_column_set_visible (A.col_no, any);
+}
+
+static void
 on_model_items_changed (GListModel *m, guint p, guint r, guint a, gpointer d)
 {
   (void) m; (void) p; (void) r; (void) a; (void) d;
+  update_no_column ();
   update_subtitle ();
   schedule_refresh_next ();
 }
@@ -1423,7 +1574,7 @@ on_scan_done (guint failed, gboolean missing, gpointer ud)
     rebuild_sidebar ();
   } else if (failed && !A.scan_silent) {
     toast ("%u %s couldn’t be read. Check that the files are valid audio.", failed, failed == 1 ? "file" : "files");
-  } else if (!A.scan_silent) {
+  } else if (!A.scan_silent && !A.play_after_scan) {
     toast ("No new music found");
   }
   if (missing)
@@ -1440,7 +1591,7 @@ on_scan_done (guint failed, gboolean missing, gpointer ud)
 static void
 scan_paths (GPtrArray *paths, gboolean silent)
 {
-  if (A.scanning) { g_ptr_array_unref (paths); toast ("A scan is already running"); return; }
+  if (A.scanning) { g_ptr_array_unref (paths); if (!silent) toast ("A scan is already running"); return; }
   for (guint i = paths->len; i > 0; i--) {   /* playlists: parse now, scan the tracks they reference */
     const char *p = g_ptr_array_index (paths, i - 1);
     if (g_file_test (p, G_FILE_TEST_IS_REGULAR) && ch_is_playlist_file (p)) {
@@ -1915,6 +2066,7 @@ static GtkWidget *
 build_player_bar (void)
 {
   GtkWidget *bar = gtk_box_new (GTK_ORIENTATION_VERTICAL, 2);
+  gtk_widget_add_css_class (bar, "ch-bar");
   gtk_widget_set_margin_start (bar, 12); gtk_widget_set_margin_end (bar, 12);
   gtk_widget_set_margin_top (bar, 6); gtk_widget_set_margin_bottom (bar, 8);
 
@@ -1978,7 +2130,7 @@ build_player_bar (void)
   gtk_widget_set_halign (rt, GTK_ALIGN_END);
 
   A.btn_speed = gtk_menu_button_new ();
-  gtk_menu_button_set_label (GTK_MENU_BUTTON (A.btn_speed), "1×");
+  gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (A.btn_speed), "chordium-speed-symbolic");
   gtk_widget_add_css_class (A.btn_speed, "flat"); gtk_widget_set_valign (A.btn_speed, GTK_ALIGN_CENTER);
   gtk_widget_set_tooltip_text (A.btn_speed, "Playback speed");
   GtkWidget *sp_box = gtk_box_new (GTK_ORIENTATION_VERTICAL, 8);
@@ -1998,7 +2150,8 @@ build_player_bar (void)
   GtkWidget *sp_pop = gtk_popover_new (); gtk_popover_set_child (GTK_POPOVER (sp_pop), sp_box);
   gtk_menu_button_set_popover (GTK_MENU_BUTTON (A.btn_speed), sp_pop);
 
-  GtkWidget *btn_sleep = gtk_menu_button_new ();
+  A.btn_sleep = gtk_menu_button_new ();
+  GtkWidget *btn_sleep = A.btn_sleep;
   gtk_menu_button_set_icon_name (GTK_MENU_BUTTON (btn_sleep), "alarm-symbolic");
   gtk_widget_add_css_class (btn_sleep, "flat"); gtk_widget_set_valign (btn_sleep, GTK_ALIGN_CENTER);
   gtk_widget_set_tooltip_text (btn_sleep, "Sleep timer");
@@ -2016,7 +2169,8 @@ build_player_bar (void)
   GtkWidget *sl_pop = gtk_popover_new (); gtk_popover_set_child (GTK_POPOVER (sl_pop), sl_box);
   gtk_menu_button_set_popover (GTK_MENU_BUTTON (btn_sleep), sl_pop);
 
-  GtkWidget *btn_eq = gtk_button_new_with_label ("EQ");
+  A.btn_eq = gtk_button_new_from_icon_name ("chordium-equalizer-symbolic");
+  GtkWidget *btn_eq = A.btn_eq;
   gtk_widget_add_css_class (btn_eq, "flat"); gtk_widget_set_valign (btn_eq, GTK_ALIGN_CENTER);
   gtk_widget_set_tooltip_text (btn_eq, "Equalizer (Ctrl+E)");
   gtk_actionable_set_action_name (GTK_ACTIONABLE (btn_eq), "win.equalizer");
@@ -2059,7 +2213,14 @@ setup_css (void)
 {
   GtkCssProvider *css = gtk_css_provider_new ();
   gtk_css_provider_load_from_string (css,
+    /* every placeholder / icon shares one colour and full visibility */
+    ".ch-note { font-family: 'Noto Music', 'Noto Sans Symbols 2', 'Noto Emoji', 'Segoe UI Symbol', 'Apple Symbols', 'DejaVu Sans', sans-serif; color: @window_fg_color; opacity: 1; }"
     ".cover { border-radius: 12px; }"
+    "image, button image { opacity: 1; }"
+    ".ch-bar image { -gtk-icon-size: 20px; }"
+    ".ch-bar button.suggested-action image { -gtk-icon-size: 24px; }"
+    ".ch-on { background-color: alpha(@window_fg_color, 0.16); border-radius: 8px; }"
+    "menubutton.ch-on > button { background-color: transparent; }"
     ".lyric { font-size: 1.1em; font-weight: 600; opacity: 0.4; padding: 3px 0; }"
     ".lyric.current { opacity: 1; font-size: 1.3em; font-weight: 800; color: @accent_color; }");
   gtk_style_context_add_provider_for_display (gdk_display_get_default (), GTK_STYLE_PROVIDER (css),
@@ -2091,6 +2252,11 @@ build_window (void)
   gtk_widget_add_css_class (GTK_WIDGET (A.view), "data-table");
   add_column ("", COL_STATE, FALSE, 36);
   add_column ("#", COL_NO, FALSE, 48);
+  add_column ("", COL_NOTE, FALSE, 44);
+  {
+    GListModel *cols = gtk_column_view_get_columns (A.view);
+    A.col_no = g_list_model_get_item (cols, 1);   /* the "#" column; hidden when no song has a track number */
+  }
   add_column ("Title", COL_TITLE, TRUE, 0);
   add_column ("Artist", COL_ARTIST, TRUE, 0);
   add_column ("Album", COL_ALBUM, TRUE, 0);
@@ -2294,7 +2460,7 @@ ch_app_present (AdwApplication *app)
   ch_player_set_speed (A.player, A.speed);
   gtk_range_set_value (GTK_RANGE (A.scale_speed), A.speed);
   g_signal_connect (A.scale_speed, "value-changed", G_CALLBACK (on_speed_changed), NULL);
-  { char *l = g_strdup_printf ("%.2g×", A.speed); gtk_menu_button_set_label (GTK_MENU_BUTTON (A.btn_speed), l); g_free (l); }
+  update_feature_icons ();
   eq_apply ();
   update_mode_buttons (); update_volume_ui (); update_play_button ();
 

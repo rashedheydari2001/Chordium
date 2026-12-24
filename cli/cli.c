@@ -33,6 +33,9 @@ typedef enum { CF_REMOVE_LIB, CF_DEL_PLAYLIST } ConfirmAction;
 typedef enum { C_NONE, C_ACCENT, C_DIM, C_SEL, C_PLAY, C_STAR, C_WARN, C_BAR } ColorId;
 typedef struct { char *label; ViewKind kind; char *value; gboolean header; } SideItem;
 
+/* Row symbols, in order, then the sequence starts again for as long as the list goes on. */
+static const char *const note_seq[] = { "♩", "♪", "♫", "♬" };
+
 static const char *sort_names[] = { "Artist", "Title", "Album", "Time", "Plays", "Added" };
 static const char *eq_freq[N_BANDS] = { "29", "59", "119", "237", "474", "947", "1.9k", "3.8k", "7.5k", "15k" };
 static const double eq_presets[][N_BANDS] = {
@@ -92,6 +95,13 @@ fmt_time (gint64 ns)
   return g_strdup_printf ("%d:%02d", (int) (s / 60), (int) (s % 60));
 }
 
+static inline int
+set_style (WINDOW *w, attr_t a, short pair, void *opts)
+{
+  if (pair == C_DIM) a |= A_DIM;          /* "dim" = same text colour, lower brightness */
+  return wattr_set (w, a, pair, opts);
+}
+
 static int cwidth (gunichar c) { int w = wcwidth ((wchar_t) c); return w < 0 ? 0 : w; }
 static int
 str_cols (const char *s)
@@ -130,9 +140,9 @@ static void
 put_text (WINDOW *w, int y, int x, int width, const char *s, attr_t attr, int pair, gboolean right)
 {
   char *t = fit (s, width, right);
-  wattr_set (w, attr, pair, NULL);
+  set_style (w, attr, pair, NULL);
   mvwaddstr (w, y, x, t);
-  wattr_set (w, A_NORMAL, 0, NULL);
+  set_style (w, A_NORMAL, 0, NULL);
   g_free (t);
 }
 
@@ -179,7 +189,7 @@ settings_save (void)
   g_key_file_set_double (S.settings, "player", "volume", S.volume);
   g_key_file_set_boolean (S.settings, "player", "muted", S.muted);
   g_key_file_set_boolean (S.settings, "player", "shuffle", S.shuffle);
-  g_key_file_set_integer (S.settings, "player", "repeat", S.repeat);
+  g_key_file_set_integer (S.settings, "player", "repeat-mode", S.repeat);
   g_key_file_set_double (S.settings, "player", "speed", S.speed);
   g_key_file_set_boolean (S.settings, "eq", "enabled", S.eq_enabled);
   g_key_file_set_double_list (S.settings, "eq", "gains", S.eq_gain, N_BANDS);
@@ -427,7 +437,8 @@ pick_next (gboolean manual, gboolean *from_queue)
   }
   if (idx >= n) return g_ptr_array_index (S.view, 0);
   if (idx + 1 < n) return g_ptr_array_index (S.view, idx + 1);
-  return S.repeat != REPEAT_OFF ? g_ptr_array_index (S.view, 0) : NULL;
+  /* end of the list: start again from the beginning (always for Next; for automatic playback unless repeat is off) */
+  return (manual || S.repeat != REPEAT_OFF) ? g_ptr_array_index (S.view, 0) : NULL;
 }
 
 static ChTrack *
@@ -504,6 +515,7 @@ do_prev (void)
   if (!g_queue_is_empty (S.history)) { ChTrack *t = g_queue_pop_head (S.history); play_track (t, FALSE); g_object_unref (t); return; }
   guint idx = find_index (S.current);
   if (idx > 0 && idx < S.view->len) play_track (g_ptr_array_index (S.view, idx - 1), FALSE);
+  else if (idx == 0 && S.view->len > 1) play_track (g_ptr_array_index (S.view, S.view->len - 1), FALSE);   /* before the first song: jump to the last */
   else ch_player_seek (S.player, 0);
 }
 
@@ -730,7 +742,7 @@ on_scan_done (guint failed, gboolean missing, gpointer ud)
   rebuild_side (); rebuild_view ();
   if (S.scan_found) status ("Added %u %s", S.scan_found, S.scan_found == 1 ? "track" : "tracks");
   else if (failed && !S.scan_silent) status ("%u %s couldn’t be read", failed, failed == 1 ? "file" : "files");
-  else if (!S.scan_silent) status ("No new music found");
+  else if (!S.scan_silent && !S.play_after_scan) status ("No new music found");
   if (missing) status ("Some formats need extra GStreamer plugins: install gst-plugins-good/bad/ugly and gst-libav");
   if (S.play_after_scan) { ChTrack *t = find_by_path (S.play_after_scan); if (t) play_track (t, TRUE); g_clear_pointer (&S.play_after_scan, g_free); }
 }
@@ -791,12 +803,13 @@ init_colors (void)
   if (!has_colors ()) return;
   start_color ();
   use_default_colors ();
+  /* one theme: a single accent colour for everything that is "on" / playing / highlighted */
   init_pair (C_ACCENT, COLOR_CYAN, -1);
-  init_pair (C_DIM, COLOR_BLUE, -1);
+  init_pair (C_DIM, -1, -1);
   init_pair (C_SEL, COLOR_BLACK, COLOR_CYAN);
-  init_pair (C_PLAY, COLOR_GREEN, -1);
-  init_pair (C_STAR, COLOR_YELLOW, -1);
-  init_pair (C_WARN, COLOR_MAGENTA, -1);
+  init_pair (C_PLAY, COLOR_CYAN, -1);
+  init_pair (C_STAR, COLOR_CYAN, -1);
+  init_pair (C_WARN, COLOR_CYAN, -1);
   init_pair (C_BAR, COLOR_CYAN, -1);
 }
 
@@ -808,7 +821,7 @@ make_overlay (int h, int w, const char *title)
   WINDOW *win = newwin (h, w, (rows - h) / 2, (cols - w) / 2);
   werase (win); box (win, 0, 0);
   char *t = g_strdup_printf (" %s ", title);
-  wattr_set (win, A_BOLD, C_ACCENT, NULL); mvwaddstr (win, 0, 2, t); wattr_set (win, A_NORMAL, 0, NULL);
+  set_style (win, A_BOLD, C_ACCENT, NULL); mvwaddstr (win, 0, 2, t); set_style (win, A_NORMAL, 0, NULL);
   g_free (t);
   return win;
 }
@@ -830,8 +843,8 @@ draw_sidebar (int rows)
     else put_text (stdscr, y, 0, S.side_w, txt, A_NORMAL, 0, FALSE);
     g_free (txt);
   }
-  for (int y = 1; y < rows - 3; y++) { wattr_set (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, y, S.side_w, "│"); }
-  wattr_set (stdscr, A_NORMAL, 0, NULL);
+  for (int y = 1; y < rows - 3; y++) { set_style (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, y, S.side_w, "│"); }
+  set_style (stdscr, A_NORMAL, 0, NULL);
 }
 
 static void
@@ -844,7 +857,7 @@ draw_list (int rows)
   if (S.list_top < 0) S.list_top = 0;
 
   gboolean show_album = w >= 70, show_artist = w >= 48;
-  int time_w = 7, mark_w = 2;
+  int time_w = 7, mark_w = 3;
   int flex = w - mark_w - time_w - 1 - (show_artist ? 1 : 0) - (show_album ? 1 : 0);
   int title_w = show_album ? flex * 40 / 100 : show_artist ? flex * 55 / 100 : flex;
   int artist_w = show_artist ? (show_album ? flex * 28 / 100 : flex - title_w) : 0;
@@ -876,7 +889,7 @@ draw_list (int rows)
     else if (t->playing) { attr = A_BOLD; pair = C_PLAY; }
     else if (sel) { attr = A_BOLD | A_UNDERLINE; }
     if (sel && S.focus == F_LIST) put_text (stdscr, y, x, w, "", attr, pair, FALSE);   /* paint full row */
-    const char *mark = t->playing ? (ch_player_is_playing (S.player) ? "▶" : "⏸") : t->favorite ? "★" : "";
+    const char *mark = t->playing ? (ch_player_is_playing (S.player) ? "▶" : "⏸") : t->favorite ? "★" : note_seq[idx % G_N_ELEMENTS (note_seq)];
     put_text (stdscr, y, cx, mark_w, mark, attr, (pair == C_SEL) ? pair : (t->playing ? C_PLAY : C_STAR), FALSE); cx += mark_w;
     put_text (stdscr, y, cx, title_w, t->title, attr, pair, FALSE); cx += title_w + 1;
     if (show_artist) { put_text (stdscr, y, cx, artist_w, t->artist, attr, pair, FALSE); cx += artist_w + 1; }
@@ -888,8 +901,8 @@ draw_list (int rows)
   if ((int) S.view->len > S.list_h) {   /* scrollbar */
     int th = MAX (1, S.list_h * S.list_h / (int) S.view->len);
     int ty = S.list_y0 + (S.list_h - th) * S.list_top / MAX (1, (int) S.view->len - S.list_h);
-    for (int i = 0; i < th; i++) { wattr_set (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, ty + i, x + w - 1, "┃"); }
-    wattr_set (stdscr, A_NORMAL, 0, NULL);
+    for (int i = 0; i < th; i++) { set_style (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, ty + i, x + w - 1, "┃"); }
+    set_style (stdscr, A_NORMAL, 0, NULL);
   }
 }
 
@@ -897,8 +910,8 @@ static void
 draw_lyrics (int x, int w, int rows)
 {
   int h = rows - 4;
-  for (int y = 1; y < rows - 3; y++) { wattr_set (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, y, x - 1, "│"); }
-  wattr_set (stdscr, A_NORMAL, 0, NULL);
+  for (int y = 1; y < rows - 3; y++) { set_style (stdscr, A_NORMAL, C_DIM, NULL); mvwaddstr (stdscr, y, x - 1, "│"); }
+  set_style (stdscr, A_NORMAL, 0, NULL);
   put_text (stdscr, 1, x + 1, w - 2, "Lyrics", A_BOLD | A_UNDERLINE, 0, FALSE);
   if (!S.current) { put_text (stdscr, 3, x + 1, w - 2, "Nothing playing", A_NORMAL, C_DIM, FALSE); return; }
   if (!S.lyrics) { put_text (stdscr, 3, x + 1, w - 2, "No lyrics found.", A_NORMAL, C_DIM, FALSE); put_text (stdscr, 4, x + 1, w - 2, "Put song.lrc next to song.mp3", A_NORMAL, C_DIM, FALSE); return; }
@@ -944,10 +957,10 @@ draw_player (int rows, int cols)
   if (bw > 4) {
     int filled = (S.dur > 0 && S.pos > 0) ? (int) ((double) S.pos / S.dur * (bw - 1)) : 0;
     for (int i = 0; i < bw; i++) {
-      wattr_set (stdscr, i <= filled ? A_BOLD : A_NORMAL, i <= filled ? C_BAR : C_DIM, NULL);
+      set_style (stdscr, i <= filled ? A_BOLD : A_NORMAL, i <= filled ? C_BAR : C_DIM, NULL);
       mvwaddstr (stdscr, rows - 2, S.bar_x0 + i, i == filled && S.dur > 0 ? "●" : (i < filled ? "━" : "─"));
     }
-    wattr_set (stdscr, A_NORMAL, 0, NULL);
+    set_style (stdscr, A_NORMAL, 0, NULL);
   }
 
   /* status / hint / input line */
@@ -1207,8 +1220,12 @@ do_confirm_yes (void)
 static void
 list_move (int d)
 {
-  if (!S.view->len) return;
-  S.list_cur = CLAMP (S.list_cur + d, 0, (int) S.view->len - 1);
+  int n = (int) S.view->len;
+  if (!n) return;
+  int t = S.list_cur + d;
+  if (d == 1 && t >= n) t = 0;            /* past the last song: back to the first */
+  else if (d == -1 && t < 0) t = n - 1;   /* above the first song: to the last */
+  S.list_cur = CLAMP (t, 0, n - 1);
 }
 
 static void
@@ -1490,7 +1507,7 @@ init_state (void)
   S.settings = g_key_file_new (); g_key_file_load_from_file (S.settings, S.settings_file, G_KEY_FILE_NONE, NULL);
   S.playlists = g_key_file_new (); g_key_file_load_from_file (S.playlists, S.playlists_file, G_KEY_FILE_NONE, NULL);
   S.volume = kf_double ("player", "volume", 0.8); S.muted = kf_bool ("player", "muted", FALSE);
-  S.shuffle = kf_bool ("player", "shuffle", FALSE); S.repeat = CLAMP (kf_int ("player", "repeat", 0), 0, 2);
+  S.shuffle = kf_bool ("player", "shuffle", FALSE); S.repeat = CLAMP (kf_int ("player", "repeat-mode", REPEAT_ALL), 0, 2);
   S.speed = kf_double ("player", "speed", 1.0); S.eq_enabled = kf_bool ("eq", "enabled", TRUE);
   gsize len = 0; double *g = g_key_file_get_double_list (S.settings, "eq", "gains", &len, NULL);
   if (g && len == N_BANDS) for (int i = 0; i < N_BANDS; i++) S.eq_gain[i] = g[i];

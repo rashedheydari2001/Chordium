@@ -27,6 +27,9 @@ install: all
 	for s in 512 256 128 64 48; do \
 	  install -Dm644 data/icons/hicolor/$${s}x$${s}/apps/org.example.Chordium.png $(DESTDIR)$(PREFIX)/share/icons/hicolor/$${s}x$${s}/apps/org.example.Chordium.png; \
 	done
+	for n in chordium-equalizer-symbolic chordium-speed-symbolic; do \
+	  install -Dm644 data/icons/hicolor/scalable/actions/$$n.svg $(DESTDIR)$(PREFIX)/share/icons/hicolor/scalable/actions/$$n.svg; \
+	done
 	-gtk-update-icon-cache -q -t $(DESTDIR)$(PREFIX)/share/icons/hicolor 2>/dev/null
 
 clean:
